@@ -1,0 +1,9 @@
+{
+  "repository": "guruparam/org-ai-governance",
+  "ref": "640df59cda9075ae56c27577251e0cda8d9f3a16",
+  "project": "food-order",
+  "components": [
+    "frontend",
+    "backend"
+  ]
+}
