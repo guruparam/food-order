@@ -30,18 +30,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Create central-write token
-        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
-        id: token
-        with:
-          app-id: ${{ vars.UPSTREAM_APP_ID }}
-          private-key: ${{ secrets.UPSTREAM_APP_PRIVATE_KEY }}
-          owner: guruparam
-          repositories: org-ai-governance
-          permission-contents: write
-          permission-pull-requests: write
-
-      - name: Read merged PR metadata
+      - name: Read merged PR metadata and prefilter
+        id: metadata
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number || inputs.pr }}
@@ -56,9 +46,29 @@ jobs:
           sha=os.environ['SHA']
           assert re.fullmatch('[0-9a-f]{40}',sha), 'Invalid merge SHA'
           assert p['mergeCommit']['oid']==sha, 'Merge SHA mismatch'
+          ignored_prefixes=('.ai/','.github/','.claude/','.agents/')
+          ignored_files={'AGENTS.md','CLAUDE.md'}
+          files=[x['path'] for x in p['files']]
+          relevant=[x for x in files if not (x.startswith(ignored_prefixes) or x in ignored_files)]
+          with open(os.environ['GITHUB_OUTPUT'],'a') as out:
+              out.write('relevant='+('true' if relevant else 'false')+'\n')
+          print('Relevant application files:',len(relevant))
           PY
 
+      - name: Create central-write token
+        if: steps.metadata.outputs.relevant == 'true'
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
+        id: token
+        with:
+          app-id: ${{ vars.UPSTREAM_APP_ID }}
+          private-key: ${{ secrets.UPSTREAM_APP_PRIVATE_KEY }}
+          owner: guruparam
+          repositories: org-ai-governance
+          permission-contents: write
+          permission-pull-requests: write
+
       - name: Checkout central governance
+        if: steps.metadata.outputs.relevant == 'true'
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           repository: guruparam/org-ai-governance
@@ -69,6 +79,7 @@ jobs:
           persist-credentials: true
 
       - name: Classify and propose central review
+        if: steps.metadata.outputs.relevant == 'true'
         working-directory: central
         env:
           GH_TOKEN: ${{ steps.token.outputs.token }}
