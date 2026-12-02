@@ -1,0 +1,123 @@
+name: Upstream governance context review
+
+on:
+  pull_request_target:
+    types: [closed]
+    branches: [master]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Merged application PR number
+        required: true
+        type: number
+      sha:
+        description: Merge commit SHA
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: upstream-governance-food-order-${{ github.event.pull_request.number || inputs.pr }}
+  cancel-in-progress: false
+
+jobs:
+  review:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.merged == true
+    environment: governance-upstream
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Create central-write token
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
+        id: token
+        with:
+          app-id: ${{ vars.UPSTREAM_APP_ID }}
+          private-key: ${{ secrets.UPSTREAM_APP_PRIVATE_KEY }}
+          owner: guruparam
+          repositories: org-ai-governance
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Read merged PR metadata
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number || inputs.pr }}
+          SHA: ${{ github.event.pull_request.merge_commit_sha || inputs.sha }}
+        run: |
+          gh pr view "$PR" --repo "$GITHUB_REPOSITORY" --json mergedAt,mergeCommit,files,baseRefName > "$RUNNER_TEMP/pr.json"
+          python3 - <<'PY'
+          import json,os,re
+          p=json.load(open(os.environ['RUNNER_TEMP']+'/pr.json'))
+          assert p['mergedAt'], 'PR must be merged'
+          assert p['baseRefName']=='master', 'Unexpected base branch'
+          sha=os.environ['SHA']
+          assert re.fullmatch('[0-9a-f]{40}',sha), 'Invalid merge SHA'
+          assert p['mergeCommit']['oid']==sha, 'Merge SHA mismatch'
+          PY
+
+      - name: Checkout central governance
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: guruparam/org-ai-governance
+          ref: main
+          token: ${{ steps.token.outputs.token }}
+          path: central
+          fetch-depth: 0
+          persist-credentials: true
+
+      - name: Classify and propose central review
+        working-directory: central
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          SOURCE_REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number || inputs.pr }}
+          SHA: ${{ github.event.pull_request.merge_commit_sha || inputs.sha }}
+        run: |
+          python3 - <<'PY'
+          import json,os,sys
+          sys.path.insert(0,'scripts')
+          from sync_plan import upstream
+          from sync import git
+          from automation_publish import publish_once
+
+          metadata=json.load(open(os.environ['RUNNER_TEMP']+'/pr.json'))
+          number=int(os.environ['PR'])
+          repo=os.environ['SOURCE_REPO']
+          record=upstream(repo,number,os.environ['SHA'],[x['path'] for x in metadata['files']])
+
+          if not record:
+              print('No durable governance context impact; skipped')
+              raise SystemExit(0)
+
+          git('config','user.name','guruparam-governance-upstream[bot]')
+          git('config','user.email','governance-upstream@users.noreply.github.com')
+
+          slug='food-order'
+          branch='automation/upstream-'+slug+'-pr-'+str(number)
+          path='projects/food-order/references/change-audit/'+slug+'/pr-'+str(number)+'.json'
+          title='context: review food-order PR '+str(number)
+          body=(
+              'Human governance review required for merged application PR '+str(number)+'.\n\n'
+              'Source repository: '+repo+'\n'
+              'Merge commit: '+os.environ['SHA']+'\n'
+              'Categories: '+', '.join(record['categories'])+'\n\n'
+              'Review the evidence and suggested context paths. '
+              'Do not merge canonical context changes without human review.'
+          )
+          pr=publish_once(
+              'guruparam/org-ai-governance',
+              branch,
+              path,
+              json.dumps(record,indent=2)+'\n',
+              title,
+              body,
+              'main'
+          )
+          if pr:
+              print('Central governance review PR:',pr)
+          else:
+              print('Review record already present')
+          PY
