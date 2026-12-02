@@ -1,0 +1,19 @@
+name: Validate governance pointer
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  pointer:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate pointer
+        run: |
+          python3 - <<'PY'
+          import json,re
+          p=json.load(open('.ai/governance.json'))
+          assert p['repository']=='guruparam/org-ai-governance'
+          assert re.fullmatch('[0-9a-f]{40}',p['ref'])
+          assert p['project']=='food-order'
+          assert p['components']==["frontend","backend"]
+          PY
