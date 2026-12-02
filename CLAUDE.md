@@ -1,2 +1,7 @@
-# AI governance bootstrap
-Before planning or editing, read .ai/governance.json. Using authorized GitHub credentials, clone the private central repository outside this worktree, checkout the exact ref in the pointer, and run python3 scripts/resolve-context.py guruparam/food-order from that checkout. Read every returned context file. If access or resolution fails, stop and report the blocker. Never copy central knowledge into this repository or expose it to unauthorized services. Do not bypass approval or validation rules.
+# Claude Code bootstrap
+
+Follow `AGENTS.md` for governance bootstrap.
+
+Claude Code must resolve the exact pinned central governance commit and run the common central session protocol before planning or implementation. Load the returned instruction files into session context only; do not persist central governance knowledge in this repository.
+
+Application roots: Next.js frontend at repository root; Python backend under `backend/`.
