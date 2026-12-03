@@ -26,6 +26,12 @@
 - **Payment Integration** - Payment method selection and management
 - **Theme System** - Light/dark mode with custom teal-cyan theme
 
+### Orders request boundary
+
+The browser calls the Next.js `/api/orders` route. The route returns HTTP 401 if the request has no `auth_token` cookie. For an authenticated request, it forwards the cookie to FastAPI at `http://backend:8001/api/orders` on the Docker Compose network and relays the backend JSON status. The Next.js proxy does not replace backend authorization.
+
+Source: [`app/api/orders/route.ts`](app/api/orders/route.ts) and [`docker-compose.yml`](docker-compose.yml).
+
 ### Design Principles
 - **Separation of Concerns** - Frontend proxy layer, backend business logic, database persistence
 - **Security First** - JWT authentication, HTTP-only cookies, role validation
